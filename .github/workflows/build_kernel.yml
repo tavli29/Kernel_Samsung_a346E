@@ -40,7 +40,7 @@ jobs:
   detect:
     name: "#1 Checkout & Detect"
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
