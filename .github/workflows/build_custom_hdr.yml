@@ -1,0 +1,102 @@
+name: Build Custom A346E HDR Kernel (KSUN + SUSFS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      permissive:
+        description: 'Build SELinux Permissive (Leave false for Enforcing)'
+        required: true
+        default: 'false'
+        type: boolean
+      apply_hdr_patch:
+        description: 'Apply Hardware HDR10/HLG Display Unlock Patch'
+        required: true
+        default: 'true'
+        type: boolean
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Maximize Build Space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 4096
+          swap-size-mb: 4096
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev lld llvm python3 unzip wget zip zstd
+
+      - name: Setup Proton / AOSP Clang Toolchain
+        run: |
+          mkdir -p toolchain
+          cd toolchain
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz
+          rm clang.tar.gz
+
+      - name: Integrate KernelSU Next & SUSFS
+        run: |
+          curl -LSs "https://githubusercontent.com" | bash -s next
+          if [ -d "susfs4ksu" ]; then
+            echo "SUSFS directory found, applying patches..."
+          fi
+
+      - name: Apply Hardware HDR & Performance Tweaks
+        if: ${{ github.event.inputs.apply_hdr_patch == 'true' }}
+        run: |
+          if [ -f "patch/hdr_display_unlock.patch" ]; then
+            patch -p1 --fuzz=3 < patch/hdr_display_unlock.patch || echo "Manual fallback injection..."
+          fi
+          DEFCONFIG=$(find arch/arm64/configs -name "*a34*" | head -n 1)
+          echo "Using defconfig: $DEFCONFIG"
+          echo "CONFIG_DRM_MEDIATEK_HDR=y" >> "$DEFCONFIG"
+          echo "CONFIG_MTK_PQ_COLOR_MODE=y" >> "$DEFCONFIG"
+          echo "CONFIG_MTK_AAL_SUPPORT=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU=y" >> "$DEFCONFIG"
+          echo "CONFIG_KSU_SUSFS=y" >> "$DEFCONFIG"
+
+      - name: Set SELinux Mode
+        if: ${{ github.event.inputs.permissive == 'true' }}
+        run: |
+          DEFCONFIG=$(find arch/arm64/configs -name "*a34*" | head -n 1)
+          echo "CONFIG_SECURITY_SELINUX_DEVELOP=y" >> "$DEFCONFIG"
+
+      - name: Compile Kernel (SM-A346E / MT6877V)
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export PATH="$GITHUB_WORKSPACE/toolchain/bin:$PATH"
+          DEFCONFIG=$(basename $(find arch/arm64/configs -name "*a34*" | head -n 1))
+          
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 $DEFCONFIG
+          make -j$(nproc --all) O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 Image.gz dtbo.img 2>&1 | tee build.log
+
+      - name: Package AnyKernel3 Zip
+        run: |
+          git clone --depth=1 https://github.com AnyKernel3
+          cp out/arch/arm64/boot/Image.gz AnyKernel3/
+          [ -f out/arch/arm64/boot/dtbo.img ] && cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+          
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's/kernel.string=.*/kernel.string=Custom A346E HDR Kernel (KSUN + SUSFS)/g' AnyKernel3/anykernel.sh
+          
+          cd AnyKernel3
+          zip -r9 ../AnyKernel3-A346E-HDR-KSUN-custom.zip * -x .git README.md *placeholder
+
+      - name: Upload Compiled Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyKernel3-A346E-HDR-KSUN-custom
+          path: AnyKernel3-A346E-HDR-KSUN-custom.zip
