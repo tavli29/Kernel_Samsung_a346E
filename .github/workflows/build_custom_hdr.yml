@@ -38,20 +38,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev lld llvm python3 unzip wget zip zstd
 
-      - name: Setup Proton / AOSP Clang Toolchain
+      - name: Setup Clang Toolchain (GitHub Mirror)
         run: |
-          mkdir -p toolchain
-          cd toolchain
-          wget -q https://googlesource.com -O clang.tar.gz
-          tar -xzf clang.tar.gz
-          rm clang.tar.gz
+          git clone --depth=1 https://gitlab.com toolchain
 
-      - name: Integrate KernelSU Next & SUSFS
+      - name: Integrate KernelSU Next
         run: |
           curl -LSs "https://githubusercontent.com" | bash -s next
-          if [ -d "susfs4ksu" ]; then
-            echo "SUSFS directory found, applying patches..."
-          fi
 
       - name: Apply Hardware HDR & Performance Tweaks
         if: ${{ github.event.inputs.apply_hdr_patch == 'true' }}
@@ -65,7 +58,6 @@ jobs:
           echo "CONFIG_MTK_PQ_COLOR_MODE=y" >> "$DEFCONFIG"
           echo "CONFIG_MTK_AAL_SUPPORT=y" >> "$DEFCONFIG"
           echo "CONFIG_KSU=y" >> "$DEFCONFIG"
-          echo "CONFIG_KSU_SUSFS=y" >> "$DEFCONFIG"
 
       - name: Set SELinux Mode
         if: ${{ github.event.inputs.permissive == 'true' }}
@@ -90,7 +82,7 @@ jobs:
           [ -f out/arch/arm64/boot/dtbo.img ] && cp out/arch/arm64/boot/dtbo.img AnyKernel3/
           
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's/kernel.string=.*/kernel.string=Custom A346E HDR Kernel (KSUN + SUSFS)/g' AnyKernel3/anykernel.sh
+          sed -i 's/kernel.string=.*/kernel.string=Custom A346E HDR Kernel (KSUN)/g' AnyKernel3/anykernel.sh
           
           cd AnyKernel3
           zip -r9 ../AnyKernel3-A346E-HDR-KSUN-custom.zip * -x .git README.md *placeholder
